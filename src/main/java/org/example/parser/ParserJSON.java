@@ -6,6 +6,8 @@ import org.example.modelo.Empleado;
 import org.example.modelo.Telefono;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 public class ParserJSON {
     JsonReader reader = Json.createReader(Main.class.getResourceAsStream("/nuevo.json"));
@@ -16,61 +18,124 @@ public class ParserJSON {
     }
 
     public List<Empleado> obtenerEmpleados() {
-        List<Empleado> empleados = new ArrayList<>();
-        JsonValue valores = structure.getValue("/");
-        JsonObject datos = valores.asJsonObject();
+        List<Empleado> listaDeEmpleados = new ArrayList<>();
 
-        datos = (JsonObject) datos.get("datos");
-        //System.out.println(valores.toString());
-        Empleado emp =  new Empleado();
-        emp.setNombre(datos.getString("firstName"));
-        emp.setApellido(datos.getString("lastName"));
-        emp.setEdad(datos.getInt("age"));
-        empleados.add(emp);
-        emp.setDir(obtenerDir(datos.getJsonObject("address")));
-        emp.setTelefonos(obtenerTelefonos(datos.getJsonArray("phoneNumbers")));
-        return empleados;
+        if (structure == null || !structure.asJsonObject().containsKey("empleados")) {
+            return listaDeEmpleados;
+        }
+
+        JsonArray empleadosArray = structure.asJsonObject().getJsonArray("empleados");
+
+        for (JsonValue valorEmpleado : empleadosArray) {
+            JsonObject empleadoJson = valorEmpleado.asJsonObject();
+
+            UUID id = UUID.fromString(empleadoJson.getString("id"));
+
+            String nombre = empleadoJson.getString("firstName");
+            String apellido = empleadoJson.getString("lastName");
+            int edad = empleadoJson.getInt("age");
+            Direccion dir = obtenerDir(empleadoJson.getJsonObject("address"));
+            List<Telefono> tels = obtenerTelefonos(empleadoJson.getJsonArray("phoneNumbers"));
+
+            Empleado emp = new Empleado(id, nombre, apellido, edad, dir, tels);
+
+            listaDeEmpleados.add(emp);
+        }
+
+        return listaDeEmpleados;
     }
 
-    private Direccion obtenerDir(JsonObject direccion){
+    private Direccion obtenerDir(JsonObject direccionJson) {
         Direccion dire = new Direccion();
-        dire.setCalle(direccion.getString("streetAddress"));
-        dire.setCiudad(direccion.getString("city"));
-        dire.setEstado(direccion.getString("state"));
-        dire.setCp(direccion.getInt("postalCode"));
+        dire.setCalle(direccionJson.getString("streetAddress"));
+        dire.setCiudad(direccionJson.getString("city"));
+        dire.setEstado(direccionJson.getString("state"));
+        dire.setCp(direccionJson.getInt("postalCode"));
         return dire;
     }
 
-    private List<Telefono> obtenerTelefonos(JsonArray telefonos) {
+    private List<Telefono> obtenerTelefonos(JsonArray telefonosJson) {
         List<Telefono> telefonoList = new ArrayList<>();
-        Telefono telefono = new Telefono();
-        //System.out.println(telefonos.size());
-        for (int i = 0; i < telefonos.size(); i++) {
-            JsonObject jsonTelefono = telefonos.getJsonObject(i);
+        for (JsonValue valorTelefono : telefonosJson) {
+            JsonObject jsonTelefono = valorTelefono.asJsonObject();
+
+            Telefono telefono = new Telefono();
+
             telefono.setTipo(jsonTelefono.getString("type"));
             telefono.setNumero(jsonTelefono.getString("number"));
+
             telefonoList.add(telefono);
         }
         return telefonoList;
     }
 
     public void agrgearEmpleado(Empleado empleado) {
-        JsonObjectBuilder objeto = Json.createObjectBuilder();
-        JsonPointer pointer;
-        JsonObject nuevo = objeto.add("FirstName", empleado.getNombre())
-                            .add("LastName", empleado.getApellido())
-                            .add("Age", empleado.getEdad()).build();
+        JsonArrayBuilder telefonosBuilder = Json.createArrayBuilder();
+        for (Telefono tel : empleado.getTelefonos()) {
+            telefonosBuilder.add(Json.createObjectBuilder()
+                    .add("type", tel.getTipo())
+                    .add("number", tel.getNumero()));
+        }
 
-        JsonObject nuevoDIr = objeto.add("streetAddress", empleado.getDir().getCalle())
-                                .add("city", empleado.getDir().getCiudad())
-                                .add("state", empleado.getDir().getEstado())
-                                .add("postalCode", empleado.getDir().getCp()).build();
-        pointer=Json.createPointer("/address1");
-        nuevo = pointer.add(nuevo, nuevoDIr);
-        pointer = Json.createPointer("/datos1");
-        structure = pointer.add(structure, nuevo);
+        JsonObject empleadoJson = Json.createObjectBuilder()
+                .add("id", empleado.getId().toString())
+                .add("firstName", empleado.getNombre())
+                .add("lastName", empleado.getApellido())
+                .add("age", empleado.getEdad())
+                .add("address", Json.createObjectBuilder()
+                        .add("streetAddress", empleado.getDir().getCalle())
+                        .add("city", empleado.getDir().getCiudad())
+                        .add("state", empleado.getDir().getEstado())
+                        .add("postalCode", empleado.getDir().getCp()))
+                .add("phoneNumbers", telefonosBuilder)
+                .build();
+
+        JsonArray empleadosActuales;
+        if (structure != null && structure.getValueType() == JsonValue.ValueType.OBJECT && structure.asJsonObject().containsKey("empleados")) {
+            empleadosActuales = structure.asJsonObject().getJsonArray("empleados");
+        } else {
+            empleadosActuales = Json.createArrayBuilder().build();
+        }
+
+        JsonArrayBuilder nuevoArrayBuilder = Json.createArrayBuilder(empleadosActuales);
+        nuevoArrayBuilder.add(empleadoJson);
+
+        structure = Json.createObjectBuilder()
+                .add("empleados", nuevoArrayBuilder.build())
+                .build();
+
+        System.out.println("Empleado agregado a la lista 'empleados' correctamente.");
     }
+    public void eliminarEmpleado(Empleado e) {
+        if (structure == null || !structure.asJsonObject().containsKey("empleados")) {
+            System.out.println("No hay empleados para eliminar.");
+            return;
+        }
 
+        JsonArray empleadosActuales = structure.asJsonObject().getJsonArray("empleados");
+        JsonArrayBuilder nuevoArrayBuilder = Json.createArrayBuilder();
+        boolean encontrado = false;
+
+        for (JsonValue valorEmpleado : empleadosActuales) {
+            JsonObject empleadoObj = valorEmpleado.asJsonObject();
+
+            System.out.println(empleadoObj.toString());
+            if (!empleadoObj.getString("id").equals(e.getId().toString())) {
+                nuevoArrayBuilder.add(empleadoObj);
+            } else {
+                encontrado = true;
+            }
+        }
+
+        if (encontrado) {
+            structure = Json.createObjectBuilder()
+                    .add("empleados", nuevoArrayBuilder.build())
+                    .build();
+            System.out.println("Empleado con ID " + e.getId().toString() + " eliminado con éxito.");
+        } else {
+            System.out.println("No se encontró ningún empleado con el ID " + e.getId().toString() + ".");
+        }
+    }
     public void contenido() {
         JsonValue valores = structure.getValue("");
         JsonObject objeto = (JsonObject) valores;
